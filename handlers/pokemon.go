@@ -1,12 +1,13 @@
 package handlers
 
 import (
+	"backend-pokeapi/redisdb"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"backend-pokeapi/redisdb"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -17,6 +18,7 @@ func GetPokemonList(c *fiber.Ctx) error {
 
 	limitStr := c.Query("limit", "20")
 	offsetStr := c.Query("offset", "0")
+	search := strings.ToLower(strings.TrimSpace(c.Query("search", "")))
 
 	limit, err := strconv.Atoi(limitStr)
 	if err != nil || limit <= 0 {
@@ -28,27 +30,41 @@ func GetPokemonList(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "offset inválido"})
 	}
 
-	// Redis
 	cached, err := redisdb.Client.Get(redisdb.Ctx, "all_pokemon").Result()
 	if err == nil && cached != "" {
 		var allPokemons []Pokemon
 		if err := json.Unmarshal([]byte(cached), &allPokemons); err == nil {
-			// Paginación desde Redis
-			end := offset + limit
-			if end > len(allPokemons) {
-				end = len(allPokemons)
+			filtered := allPokemons
+
+			if search != "" {
+				tmp := []Pokemon{}
+				for _, p := range allPokemons {
+					if strings.Contains(strings.ToLower(p.Name), search) {
+						tmp = append(tmp, p)
+					}
+				}
+				filtered = tmp
 			}
-			paged := allPokemons[offset:end]
+
+			count := len(filtered)
+
+			// Paginación
+			end := offset + limit
+			if end > count {
+				end = count
+			}
+			if offset > count {
+				offset = count
+			}
+			page := filtered[offset:end]
 
 			return c.JSON(fiber.Map{
-				"count":   len(allPokemons),
-				"results": paged,
-				"redis":   true,
+				"count":   count,
+				"results": page,
 			})
 		}
 	}
 
-	// Si no hay en Redis
 	url := fmt.Sprintf("%s/pokemon?limit=%d&offset=%d", pokeAPIBase, limit, offset)
 	resp, err := http.Get(url)
 	if err != nil {
@@ -65,7 +81,6 @@ func GetPokemonList(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": "Error al parsear la respuesta"})
 	}
 
-	// Goroutine
 	go func(count int) {
 		fullURL := fmt.Sprintf("%s/pokemon?limit=%d&offset=0", pokeAPIBase, count)
 		fullResp, err := http.Get(fullURL)

@@ -7,6 +7,7 @@ import (
 	"backend-pokeapi/routes"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/joho/godotenv"
 )
 
@@ -21,6 +22,14 @@ func main() {
 	}
 
 	app := fiber.New()
+
+	// Habilitar CORS
+	app.Use(cors.New(cors.Config{
+		AllowOrigins: "*", // o "http://localhost:5173" para mayor seguridad
+		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",
+	}))
+
+	// Registrar rutas
 	routes.RegisterPokemonRoutes(app)
 
 	log.Println("Servidor corriendo en http://localhost:" + port)
